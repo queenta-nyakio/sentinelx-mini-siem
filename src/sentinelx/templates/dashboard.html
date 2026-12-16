@@ -1,0 +1,642 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>SentinelX | Security Operations</title>
+
+    <!-- Load dashboard stylesheet -->
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- Chart.js library -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <!-- Sidebar navigation -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">S</div>
+            <div>
+                <h2>SentinelX</h2>
+                <span>SECURITY INTELLIGENCE</span>
+            </div>
+        </div>
+
+        <div class="nav-label">MONITORING</div>
+
+        <nav>
+            <a href="/dashboard" class="nav-item active">◈ Overview</a>
+            <a href="#events" class="nav-item">▤ Event Monitor</a>
+            <a href="#alerts" class="nav-item">⚠ Threat Alerts</a>
+            <a href="#sources" class="nav-item">◎ Monitored Sources</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <div class="system-status">
+                <span class="status-dot"></span>
+                SYSTEM OPERATIONAL
+            </div>
+
+            <p>SentinelX Mini SIEM</p>
+            <p>Development Environment</p>
+        </div>
+
+    </aside>
+
+
+    <!-- Main dashboard -->
+    <main class="main-content">
+
+        <header class="topbar">
+
+            <div>
+                <h1>Security Overview</h1>
+                <p>Authentication and threat monitoring</p>
+            </div>
+
+            <div class="topbar-right">
+                <span class="live-indicator">
+                    <span class="status-dot"></span>
+                    MONITORING
+                </span>
+
+                <div class="user-profile">
+                    {{ session['username'] }}
+                </div>
+            </div>
+
+        </header>
+
+
+        <!-- Dashboard statistics -->
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <span class="stat-label">TOTAL EVENTS</span>
+                <h2 id="total-events">{{ total_events }}</h2>
+                <span class="stat-description">
+                    Recorded authentication events
+                </span>
+            </div>
+
+            <div class="stat-card">
+                <span class="stat-label">SUCCESSFUL LOGINS</span>
+                <h2 id="successful-logins" class="success-text">
+                    {{ successful_logins }}
+                </h2>
+                <span class="stat-description">
+                    Accepted authentication attempts
+                </span>
+            </div>
+
+            <div class="stat-card">
+                <span class="stat-label">FAILED LOGINS</span>
+                <h2 id="failed-logins" class="danger-text">
+                    {{ failed_logins }}
+                </h2>
+                <span class="stat-description">
+                    Rejected authentication attempts
+                </span>
+            </div>
+
+            <div class="stat-card">
+                <span class="stat-label">ACTIVE ALERTS</span>
+                <h2 id="active-alerts" class="warning-text">
+                    {{ active_alerts }}
+                </h2>
+                <span class="stat-description">
+                    Open security incidents
+                </span>
+            </div>
+
+        </section>
+
+
+        <!-- Authentication activity chart -->
+        <section class="activity-panel">
+
+            <div class="panel-header">
+                <div>
+                    <h2>Authentication Activity</h2>
+                    <p>
+                        Successful and failed login attempts
+                        over the last 24 hours
+                    </p>
+                </div>
+
+                <span class="activity-status">
+                    LAST 24 HOURS
+                </span>
+            </div>
+
+            <div class="chart-container">
+                <canvas id="activityChart"></canvas>
+            </div>
+
+        </section>
+
+
+        <!-- Monitoring panels -->
+        <section class="content-grid">
+
+            <!-- Authentication event feed -->
+            <div class="panel event-panel" id="events">
+
+                <div class="panel-header">
+                    <div>
+                        <h3>Authentication Event Feed</h3>
+                        <p>Latest recorded security events</p>
+                    </div>
+
+                    <span class="panel-tag">LIVE DATA</span>
+                </div>
+
+                <div class="table-wrapper">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>USERNAME</th>
+                                <th>SOURCE IP</th>
+                                <th>EVENT</th>
+                                <th>TIMESTAMP</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="events-table">
+
+                            {% for event in recent_events %}
+
+                            <tr>
+                                <td>{{ event[0] }}</td>
+                                <td>{{ event[1] }}</td>
+
+                                <td>
+                                    {% if event[2] == 'login_success' %}
+                                        <span class="event-success">
+                                            SUCCESS
+                                        </span>
+                                    {% else %}
+                                        <span class="event-failed">
+                                            FAILED
+                                        </span>
+                                    {% endif %}
+                                </td>
+
+                                <td>{{ event[3] }}</td>
+                            </tr>
+
+                            {% else %}
+
+                            <tr>
+                                <td colspan="4">
+                                    No events recorded yet.
+                                </td>
+                            </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+                    </table>
+
+                </div>
+
+            </div>
+
+
+            <!-- Threat detection and alert management -->
+            <div class="panel alert-panel" id="alerts">
+
+                <div class="panel-header">
+                    <div>
+                        <h3>Threat Detection</h3>
+                        <p>Security alerts generated by SentinelX</p>
+                    </div>
+                </div>
+
+                <div id="alerts-container">
+
+                    {% for alert in recent_alerts %}
+
+                    <div class="alert-item">
+
+                        <div class="alert-icon">!</div>
+
+                        <div class="alert-details">
+                            <strong>{{ alert[1] }}</strong>
+                            <p>Source: {{ alert[0] }}</p>
+                            <p>Failed attempts: {{ alert[2] }}</p>
+
+                            <span class="severity">
+                                {{ alert[3] }} SEVERITY
+                            </span>
+
+                            <p class="alert-status">
+                                Status: {{ alert[4] }}
+                            </p>
+
+                            {% if alert[4] == 'OPEN' %}
+                            <button
+                                class="resolve-alert-btn"
+                                onclick="resolveAlert({{ alert[6] }})">
+                                Resolve
+                            </button>
+                            {% endif %}
+                        </div>
+
+                    </div>
+
+                    {% else %}
+
+                    <div class="empty-state">
+                        <span>✓</span>
+                        <p>No security alerts recorded.</p>
+                    </div>
+
+                    {% endfor %}
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Monitored sources -->
+        <section class="panel sources-panel" id="sources">
+
+            <div class="panel-header">
+                <div>
+                    <h3>Monitored Sources</h3>
+                    <p>
+                        Authentication event sources currently integrated
+                    </p>
+                </div>
+
+                <span class="panel-tag">
+                    1 SOURCE CONFIGURED
+                </span>
+            </div>
+
+            <div class="source-card">
+
+                <div class="source-icon">▣</div>
+
+                <div class="source-details">
+                    <strong>Flask Authentication Application</strong>
+                    <p>Local authentication event collector</p>
+                </div>
+
+                <span class="source-status">
+                    <span class="status-dot"></span>
+                    CONNECTED
+                </span>
+
+            </div>
+
+        </section>
+
+
+        <footer>
+            SENTINELX MINI SIEM
+            <span>Security Monitoring Environment</span>
+        </footer>
+
+    </main>
+
+</div>
+
+
+<!-- Automatic dashboard updates and chart -->
+<script>
+
+// Create the authentication activity chart
+const chartContext = document
+    .getElementById("activityChart")
+    .getContext("2d");
+
+const activityChart = new Chart(chartContext, {
+    type: "line",
+
+    data: {
+        labels: [],
+
+        datasets: [
+            {
+                label: "Successful Logins",
+                data: [],
+                borderColor: "#22c55e",
+                backgroundColor: "rgba(34, 197, 94, 0.12)",
+                borderWidth: 2,
+                tension: 0.35,
+                fill: true
+            },
+            {
+                label: "Failed Logins",
+                data: [],
+                borderColor: "#ef4444",
+                backgroundColor: "rgba(239, 68, 68, 0.10)",
+                borderWidth: 2,
+                tension: 0.35,
+                fill: true
+            }
+        ]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+
+        interaction: {
+            intersect: false,
+            mode: "index"
+        },
+
+        plugins: {
+            legend: {
+                labels: {
+                    color: "#cbd5e1"
+                }
+            }
+        },
+
+        scales: {
+            x: {
+                ticks: {
+                    color: "#8da2b8",
+                    maxRotation: 45
+                },
+                grid: {
+                    color: "rgba(141, 162, 184, 0.08)"
+                }
+            },
+
+            y: {
+                beginAtZero: true,
+
+                ticks: {
+                    precision: 0,
+                    color: "#8da2b8"
+                },
+
+                grid: {
+                    color: "rgba(141, 162, 184, 0.08)"
+                }
+            }
+        }
+    }
+});
+
+
+// Update the chart with the latest API data
+function updateActivityChart(activityData) {
+
+    activityChart.data.labels = activityData.map(
+        item => item.hour
+    );
+
+    activityChart.data.datasets[0].data = activityData.map(
+        item => item.successful_logins
+    );
+
+    activityChart.data.datasets[1].data = activityData.map(
+        item => item.failed_logins
+    );
+
+    activityChart.update();
+}
+
+
+// Send a request to resolve an alert
+async function resolveAlert(alertId) {
+
+    try {
+        const response = await fetch(
+            `/api/alerts/${alertId}/resolve`,
+            {
+                method: "POST"
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to resolve alert."
+            );
+        }
+
+        // Refresh the dashboard after successful resolution
+        await refreshDashboard();
+
+    } catch (error) {
+        console.error("Alert resolution error:", error);
+        window.alert(error.message);
+    }
+}
+
+
+// Refresh the dashboard from Flask
+async function refreshDashboard() {
+
+    try {
+
+        const response = await fetch("/api/dashboard-data");
+
+        if (!response.ok) {
+            throw new Error("Dashboard data request failed.");
+        }
+
+        const data = await response.json();
+
+        // Update dashboard statistics
+        document.getElementById("total-events").textContent =
+            data.total_events;
+
+        document.getElementById("successful-logins").textContent =
+            data.successful_logins;
+
+        document.getElementById("failed-logins").textContent =
+            data.failed_logins;
+
+        document.getElementById("active-alerts").textContent =
+            data.active_alerts;
+
+
+        // Update authentication activity chart
+        updateActivityChart(data.activity_data);
+
+
+        // Refresh authentication event feed
+        const eventTable = document.getElementById("events-table");
+
+        eventTable.replaceChildren();
+
+        if (data.recent_events.length === 0) {
+
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+
+            cell.colSpan = 4;
+            cell.textContent = "No events recorded yet.";
+
+            row.appendChild(cell);
+            eventTable.appendChild(row);
+
+        } else {
+
+            data.recent_events.forEach(event => {
+
+                const row = document.createElement("tr");
+
+                [event.username, event.source_ip].forEach(value => {
+
+                    const cell = document.createElement("td");
+                    cell.textContent = value || "Unknown";
+
+                    row.appendChild(cell);
+
+                });
+
+                const eventCell = document.createElement("td");
+                const eventLabel = document.createElement("span");
+
+                if (event.event_type === "login_success") {
+                    eventLabel.className = "event-success";
+                    eventLabel.textContent = "SUCCESS";
+                } else {
+                    eventLabel.className = "event-failed";
+                    eventLabel.textContent = "FAILED";
+                }
+
+                eventCell.appendChild(eventLabel);
+                row.appendChild(eventCell);
+
+                const timeCell = document.createElement("td");
+                timeCell.textContent = event.timestamp;
+
+                row.appendChild(timeCell);
+                eventTable.appendChild(row);
+
+            });
+
+        }
+
+
+        // Refresh threat detection and alert management panel
+        const alertContainer =
+            document.getElementById("alerts-container");
+
+        alertContainer.replaceChildren();
+
+        if (data.recent_alerts.length === 0) {
+
+            const emptyState = document.createElement("div");
+            emptyState.className = "empty-state";
+
+            const icon = document.createElement("span");
+            icon.textContent = "✓";
+
+            const message = document.createElement("p");
+            message.textContent = "No security alerts recorded.";
+
+            emptyState.append(icon, message);
+            alertContainer.appendChild(emptyState);
+
+        } else {
+
+            data.recent_alerts.forEach(alert => {
+
+                const item = document.createElement("div");
+                item.className = "alert-item";
+
+                const icon = document.createElement("div");
+                icon.className = "alert-icon";
+                icon.textContent = "!";
+
+                const details = document.createElement("div");
+                details.className = "alert-details";
+
+                const heading = document.createElement("strong");
+                heading.textContent = alert.alert_type;
+
+                const source = document.createElement("p");
+                source.textContent = "Source: " + alert.source_ip;
+
+                const attempts = document.createElement("p");
+                attempts.textContent =
+                    "Failed attempts: " + alert.failed_attempts;
+
+                const severity = document.createElement("span");
+                severity.className = "severity";
+                severity.textContent = alert.severity + " SEVERITY";
+
+                const status = document.createElement("p");
+status.className = "alert-status";
+
+if (alert.status === "OPEN") {
+    status.classList.add("status-open");
+} else {
+    status.classList.add("status-resolved");
+}
+
+status.textContent = "Status: " + alert.status;
+
+                details.append(
+                    heading,
+                    source,
+                    attempts,
+                    severity,
+                    status
+                );
+
+                // Show Resolve button only for open alerts
+                if (alert.status === "OPEN") {
+
+                    const resolveButton =
+                        document.createElement("button");
+
+                    resolveButton.className = "resolve-alert-btn";
+                    resolveButton.textContent = "Resolve";
+
+                    resolveButton.addEventListener("click", () => {
+                        resolveAlert(alert.id);
+                    });
+
+                    details.appendChild(resolveButton);
+                }
+
+                item.append(icon, details);
+                alertContainer.appendChild(item);
+
+            });
+
+        }
+
+    } catch (error) {
+
+        console.error("SentinelX update error:", error);
+
+    }
+
+}
+
+
+// Load dashboard data immediately
+refreshDashboard();
+
+// Refresh dashboard every five seconds
+setInterval(refreshDashboard, 5000);
+
+</script>
+
+</body>
+</html>

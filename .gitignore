@@ -1,15 +1,24 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 
 # Virtual environment
 .venv/
 
-# Environment variables
+# Environment variables and secrets
 .env
+.env.*
+
+# Local database
+data/*.db
+data/*.sqlite
+data/*.sqlite3
 
 # IDE
 .vscode/
 
 # Generated files
 *.log
+build/
+dist/
