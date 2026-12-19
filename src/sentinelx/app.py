@@ -1,5 +1,8 @@
 
+import os
 import sqlite3
+import secrets
+import hmac
 
 from flask import (
     Flask,
@@ -19,14 +22,52 @@ from sentinelx.database import (
     create_alert
 )
 
-# Import the threat detection engine
-from sentinelx.detection import detect_brute_force
+# Import the threat detection engine and its configuration
+from sentinelx.detection import (
+    detect_brute_force,
+    FAILED_ATTEMPT_THRESHOLD,
+    TIME_WINDOW_MINUTES
+)
 
 # Create the Flask application
 app = Flask(__name__)
 
-# Temporary development secret; replace before deployment
-app.secret_key = "development-secret-change-before-deployment"
+# Load the session secret from an environment variable
+app.secret_key = os.environ.get("SENTINELX_SECRET_KEY")
+
+if not app.secret_key:
+    raise RuntimeError(
+        "SENTINELX_SECRET_KEY is not set. "
+        "Configure it before starting SentinelX."
+    )
+
+# Configure session and cookie protections
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=(
+        os.environ.get("SENTINELX_HTTPS", "false").lower() == "true"
+    )
+)
+
+
+# Generate a CSRF token for the authenticated session
+def generate_csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+
+    return session["csrf_token"]
+
+
+# Validate the CSRF token sent by the browser
+def validate_csrf_token():
+    session_token = session.get("csrf_token")
+    request_token = request.headers.get("X-CSRF-Token")
+
+    if not session_token or not request_token:
+        return False
+
+    return hmac.compare_digest(session_token, request_token)
 
 
 # Display the login page
@@ -46,8 +87,12 @@ def login():
     if verify_user(username, password):
         log_auth_event(username, source_ip, "login_success")
 
+        # Start a fresh authenticated session
         session.clear()
         session["username"] = username
+
+        # Generate a new CSRF token for this session
+        generate_csrf_token()
 
         return redirect(url_for("dashboard"))
 
@@ -83,6 +128,8 @@ def login():
 def dashboard():
     if "username" not in session:
         return redirect(url_for("home"))
+
+    csrf_token = generate_csrf_token()
 
     with sqlite3.connect(DATABASE_PATH) as connection:
         connection.row_factory = sqlite3.Row
@@ -130,7 +177,8 @@ def dashboard():
         active_alerts=active_alerts,
         recent_events=recent_events,
         recent_alerts=recent_alerts,
-        username=session["username"]
+        username=session["username"],
+        csrf_token=csrf_token
     )
 
 
@@ -202,12 +250,74 @@ def dashboard_data():
         "activity_data": [dict(row) for row in activity_data]
     })
 
+
+# Retrieve investigation details for an individual alert
+@app.route("/api/alerts/<int:alert_id>")
+def investigate_alert(alert_id):
+
+    # Only authenticated analysts can investigate alerts
+    if "username" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    with sqlite3.connect(DATABASE_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+
+        # Retrieve the selected alert
+        alert = connection.execute("""
+            SELECT id, source_ip, alert_type, failed_attempts,
+                   severity, status, timestamp
+            FROM alerts
+            WHERE id = ?
+        """, (alert_id,)).fetchone()
+
+        if alert is None:
+            return jsonify({"error": "Alert not found"}), 404
+
+        # Retrieve related failed authentication events
+        related_events = connection.execute("""
+            SELECT id, username, source_ip, event_type, timestamp
+            FROM auth_events
+            WHERE source_ip = ?
+            AND event_type = 'login_failure'
+            AND timestamp BETWEEN
+                datetime(?, ?)
+                AND datetime(?)
+            ORDER BY id DESC
+        """, (
+            alert["source_ip"],
+            alert["timestamp"],
+            f"-{TIME_WINDOW_MINUTES} minutes",
+            alert["timestamp"]
+        )).fetchall()
+
+    return jsonify({
+        "alert": dict(alert),
+        "investigation": {
+            "detection_rule": "BRUTE_FORCE",
+            "description": "Repeated failed authentication attempts",
+            "threshold": FAILED_ATTEMPT_THRESHOLD,
+            "time_window_minutes": TIME_WINDOW_MINUTES,
+            "evidence_count": len(related_events)
+        },
+        "related_events": [
+            dict(event) for event in related_events
+        ]
+    }), 200
+
+
 # Resolve an individual security alert
 @app.route("/api/alerts/<int:alert_id>/resolve", methods=["POST"])
 def resolve_alert(alert_id):
+
     # Ensure that only authenticated users can resolve alerts
     if "username" not in session:
         return jsonify({"error": "Unauthorized"}), 401
+
+    # Reject requests without a valid CSRF token
+    if not validate_csrf_token():
+        return jsonify({
+            "error": "Invalid or missing CSRF token"
+        }), 403
 
     with sqlite3.connect(DATABASE_PATH) as connection:
         cursor = connection.execute("""
@@ -229,6 +339,10 @@ def resolve_alert(alert_id):
     }), 200
 
 
-# Start the development server
+# Start the application
 if __name__ == "__main__":
-    app.run(debug=True)
+    debug_mode = (
+        os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    )
+
+    app.run(debug=debug_mode)
